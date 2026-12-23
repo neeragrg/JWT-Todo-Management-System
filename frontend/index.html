@@ -1,0 +1,300 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TaskFlow | Todo Manager</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: #f3f5fa;
+      color: #253047;
+    }
+    .container {
+      max-width: 700px;
+      margin: 50px auto;
+      padding: 25px;
+    }
+    .panel {
+      background: white;
+      padding: 28px;
+      border-radius: 14px;
+      box-shadow: 0 5px 22px #0000000d;
+      margin-bottom: 20px;
+    }
+    h1, h2 { margin-top: 0; }
+    h1 { color: #4256a5; }
+    input, button {
+      width: 100%;
+      padding: 12px;
+      margin: 7px 0;
+      border-radius: 7px;
+      font-size: 15px;
+    }
+    input { border: 1px solid #ccd2df; }
+    button {
+      border: none;
+      background: #4256a5;
+      color: white;
+      cursor: pointer;
+    }
+    button:hover { background: #304383; }
+    .secondary { background: #69758c; }
+    .danger { background: #c74747; }
+    .task {
+      border: 1px solid #e1e5ed;
+      border-radius: 8px;
+      padding: 14px;
+      margin: 10px 0;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .task p { margin: 5px 0; color: #69758c; }
+    .task button { width: auto; padding: 8px 12px; }
+    .completed { text-decoration: line-through; color: #8992a3; }
+    .hidden { display: none; }
+    #message { margin: 12px 0; color: #4256a5; }
+    .small { font-size: 13px; color: #69758c; }
+    @media(max-width: 600px) {
+      .container { margin: 15px auto; padding: 12px; }
+      .task { align-items: flex-start; flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header>
+      <h1>TaskFlow</h1>
+      <p>Organize your work. Track your progress. Get things done.</p>
+    </header>
+
+    <div id="message"></div>
+
+    <section id="authPanel" class="panel">
+      <h2 id="authTitle">Login</h2>
+
+      <form id="authForm">
+        <input id="name" placeholder="Full name" class="hidden">
+        <input id="email" type="email" placeholder="Email address" required>
+        <input id="password" type="password" placeholder="Password" required>
+        <button type="submit" id="authButton">Login</button>
+      </form>
+
+      <button class="secondary" id="switchAuth" type="button">
+        Need an account? Register
+      </button>
+      <p class="small">Passwords must contain at least 6 characters.</p>
+    </section>
+
+    <section id="todoPanel" class="panel hidden">
+      <h2>My Tasks</h2>
+      <button class="secondary" id="logout">Logout</button>
+
+      <form id="todoForm">
+        <input id="taskTitle" placeholder="Enter task title" required>
+        <input id="taskDescription" placeholder="Enter task description">
+        <button type="submit">Add Task</button>
+      </form>
+
+      <h3>Your task list</h3>
+      <div id="taskList"></div>
+    </section>
+  </main>
+
+  <script>
+    const API = "/api";
+    let token = sessionStorage.getItem("token");
+    let isRegister = false;
+
+    const message = document.getElementById("message");
+    const authPanel = document.getElementById("authPanel");
+    const todoPanel = document.getElementById("todoPanel");
+
+    function showMessage(text) {
+      message.textContent = text;
+    }
+
+    function headers() {
+      return {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer " + token
+      };
+    }
+
+    function showApp() {
+      authPanel.classList.add("hidden");
+      todoPanel.classList.remove("hidden");
+      loadTodos();
+    }
+
+    function logout() {
+      sessionStorage.removeItem("token");
+      token = null;
+      todoPanel.classList.add("hidden");
+      authPanel.classList.remove("hidden");
+      showMessage("You have logged out.");
+    }
+
+    document.getElementById("switchAuth").onclick = () => {
+      isRegister = !isRegister;
+      document.getElementById("authTitle").textContent =
+        isRegister ? "Create Account" : "Login";
+      document.getElementById("authButton").textContent =
+        isRegister ? "Register" : "Login";
+      document.getElementById("name").classList.toggle("hidden", !isRegister);
+      document.getElementById("name").required = isRegister;
+      document.getElementById("switchAuth").textContent =
+        isRegister ? "Already have an account? Login" : "Need an account? Register";
+    };
+
+    document.getElementById("authForm").onsubmit = async (event) => {
+      event.preventDefault();
+
+      const endpoint = isRegister ? "/auth/register" : "/auth/login";
+      const data = {
+        email: document.getElementById("email").value,
+        password: document.getElementById("password").value
+      };
+
+      if (isRegister) {
+        data.name = document.getElementById("name").value;
+      }
+
+      try {
+        const response = await fetch(API + endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(data)
+        });
+
+        const result = await response.json();
+
+        if (!response.ok) throw new Error(result.message);
+
+        if (isRegister) {
+          showMessage("Registration successful. Please log in.");
+          isRegister = false;
+          document.getElementById("switchAuth").click();
+          return;
+        }
+
+        token = result.token;
+        sessionStorage.setItem("token", token);
+        showMessage("Login successful!");
+        showApp();
+      } catch (error) {
+        showMessage(error.message);
+      }
+    };
+
+    async function loadTodos() {
+      try {
+        const response = await fetch(API + "/todos", {
+          headers: headers()
+        });
+        const result = await response.json();
+
+        if (!response.ok) throw new Error(result.message);
+
+        const list = document.getElementById("taskList");
+        list.replaceChildren();
+
+        if (result.todos.length === 0) {
+          list.textContent = "No tasks yet. Add your first task!";
+          return;
+        }
+
+        result.todos.forEach(todo => {
+          const item = document.createElement("div");
+          item.className = "task";
+
+          const details = document.createElement("div");
+          const title = document.createElement("strong");
+          title.textContent = todo.title;
+          if (todo.completed) title.className = "completed";
+
+          const description = document.createElement("p");
+          description.textContent = todo.description || "No description";
+
+          details.append(title, description);
+
+          const actions = document.createElement("div");
+
+          const toggle = document.createElement("button");
+          toggle.textContent = todo.completed ? "Undo" : "Complete";
+          toggle.onclick = () => updateTodo(todo._id, {
+            completed: !todo.completed
+          });
+
+          const remove = document.createElement("button");
+          remove.textContent = "Delete";
+          remove.className = "danger";
+          remove.onclick = () => deleteTodo(todo._id);
+
+          actions.append(toggle, remove);
+          item.append(details, actions);
+          list.append(item);
+        });
+      } catch (error) {
+        showMessage(error.message);
+      }
+    }
+
+    document.getElementById("todoForm").onsubmit = async (event) => {
+      event.preventDefault();
+
+      try {
+        const response = await fetch(API + "/todos", {
+          method: "POST",
+          headers: headers(),
+          body: JSON.stringify({
+            title: document.getElementById("taskTitle").value,
+            description: document.getElementById("taskDescription").value
+          })
+        });
+
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.message);
+
+        event.target.reset();
+        showMessage("Task added successfully!");
+        loadTodos();
+      } catch (error) {
+        showMessage(error.message);
+      }
+    };
+
+    async function updateTodo(id, data) {
+      const response = await fetch(API + "/todos/" + id, {
+        method: "PUT",
+        headers: headers(),
+        body: JSON.stringify(data)
+      });
+      const result = await response.json();
+      if (!response.ok) showMessage(result.message);
+      else showMessage("Task updated successfully!");
+      loadTodos();
+    }
+
+    async function deleteTodo(id) {
+      const response = await fetch(API + "/todos/" + id, {
+        method: "DELETE",
+        headers: headers()
+      });
+      const result = await response.json();
+      if (!response.ok) showMessage(result.message);
+      else showMessage("Task deleted successfully!");
+      loadTodos();
+    }
+
+    document.getElementById("logout").onclick = logout;
+
+    if (token) showApp();
+  </script>
+</body>
+</html>
